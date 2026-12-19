@@ -89,6 +89,9 @@ def fetch_owned_games(api_key: str) -> list[dict]:
         "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
         f"?key={api_key}&steamid={STEAM_ID}"
         "&include_appinfo=true&include_played_free_games=true&format=json"
+        # Steam hides "unvetted" apps by default (25 real games in this library,
+        # e.g. OpenTTD, RetroArch); include them so the list matches what you own.
+        "&skip_unvetted_apps=false"
     )
     print("Fetching owned games from Steam API...")
     r = requests.get(url, timeout=15)
