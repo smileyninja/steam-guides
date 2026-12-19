@@ -283,7 +283,7 @@ MACHINES = {
     },
     "dmx300": {
         "label": "DMX300", "gpu_tier": 4, "ram_gb": 32, "max_dx": 12, "quad": True,
-        "desc": "DMX300: Ryzen 5 5500 (6c/12t), GTX 1660 SUPER 6 GB, 32 GB, Fedora 44",
+        "desc": "DMX300: Ryzen 5 5500 (6c/12t), GTX 1660 SUPER 6 GB, 32 GB, 500 GB Steam SSD, Fedora 44",
         "small_screen": False,
     },
 }
