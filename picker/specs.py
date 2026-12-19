@@ -219,7 +219,16 @@ def _gpu_from_string(s, allow_vram):
         if vram <= 4:
             return 4
         return 5
-    if re.search(r"integrated|onboard|any |any$|directx 9|opengl 2|opengl 3", s):
+    # Only an API version named ("3D card compatible with DirectX 7").
+    m = re.search(r"(?:directx|dx)\s*(?:version\s*)?(\d{1,2})", s)
+    if m:
+        v = int(m.group(1))
+        return 0 if v <= 8 else (1 if v <= 11 else 2)
+    m = re.search(r"opengl\s*(\d)", s)
+    if m:
+        v = int(m.group(1))
+        return 0 if v <= 1 else (1 if v <= 3 else 2)
+    if re.search(r"integrated|onboard|\bany\b|3d (?:graphics|video) (?:card|accelerator)", s):
         return 1
     return None
 

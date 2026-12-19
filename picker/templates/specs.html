@@ -199,7 +199,7 @@ function apply() {
   pairs.forEach(([g, d]) => {
     const s = g.dataset;
     const ok = (!q || s.name.includes(q))
-      && (!cat || s.cats.split('|').includes(cat))
+      && (!cat || s.cats.toLowerCase().split('|').some(c => c.includes(cat.toLowerCase())))
       && (!m || +s['fit_' + m] <= minfit)
       && (!linux || s.linux === '0')
       && (!nosmall || s.small !== '1')
