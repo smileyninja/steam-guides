@@ -42,3 +42,10 @@ __pycache__/
 *.pyc
 
 # Any future game folders (catch-all for directories not in repo)
+
+# FronkonGames dataset (download separately, see README)
+games.csv
+fronkon-owned.csv
+steam_picker.db-wal
+steam_picker.db-shm
+steam_picker.db.bak-*

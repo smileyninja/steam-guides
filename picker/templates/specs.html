@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steam Specs: what runs where</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+       background: #282a36; color: #f8f8f2; font-size: 15px; }
+a { color: #8be9fd; }
+.topbar { position: sticky; top: 0; z-index: 10; background: #21222c;
+          border-bottom: 1px solid #6272a4; padding: 10px 16px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.row:last-child { margin-bottom: 0; }
+h1 { font-size: 1.05rem; }
+.muted { color: #6272a4; }
+.stats strong { color: #bd93f9; }
+input[type=text], select { background: #282a36; border: 1px solid #6272a4; color: #f8f8f2;
+       padding: 5px 9px; border-radius: 3px; font-size: 15px; }
+input[type=text] { width: 200px; }
+input:focus, select:focus { outline: none; border-color: #bd93f9; }
+label { color: #f8f8f2; cursor: pointer; white-space: nowrap; }
+.btn { padding: 5px 11px; border: none; border-radius: 3px; cursor: pointer; font-size: 15px;
+       background: #bd93f9; color: #282a36; font-weight: 600; text-decoration: none; }
+.btn-dim { background: #383a4a; color: #f8f8f2; font-weight: 500; }
+.machines { font-size: 15px; color: #6272a4; }
+.machines b { color: #f8f8f2; font-weight: 600; }
+
+table { width: 100%; border-collapse: collapse; }
+thead th { position: sticky; top: var(--top, 120px); background: #21222c; text-align: left;
+           padding: 7px 8px; border-bottom: 1px solid #6272a4; cursor: pointer;
+           white-space: nowrap; user-select: none; }
+thead th:hover { color: #bd93f9; }
+thead th.on { color: #bd93f9; }
+td { padding: 6px 8px; border-bottom: 1px solid #343746; vertical-align: top; }
+tr.game:hover td { background: #2f3142; }
+tr.game { cursor: pointer; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.name { font-weight: 500; }
+.tags { color: #6272a4; }
+
+.fit { display: inline-block; min-width: 58px; text-align: center; padding: 1px 7px;
+       border-radius: 10px; font-weight: 600; }
+.fit-great { background: #1a3520; color: #50fa7b; }
+.fit-runs  { background: #1e3a40; color: #8be9fd; }
+.fit-maybe { background: #3d3520; color: #f1fa8c; }
+.fit-no    { background: #3d1f30; color: #ff5555; }
+.fit-q     { background: #383a4a; color: #6272a4; }
+.pdb-platinum { color: #e5e4e2; } .pdb-gold { color: #ffb86c; } .pdb-silver { color: #bfbfbf; }
+.pdb-bronze { color: #cd7f32; } .pdb-borked { color: #ff5555; }
+.warn { color: #ffb86c; }
+
+tr.detail td { background: #21222c; }
+.detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 6px 4px; }
+.detail-grid pre { white-space: pre-wrap; font-family: inherit; color: #f8f8f2; }
+.detail-grid h3 { font-size: 15px; color: #bd93f9; margin-bottom: 4px; }
+.why { grid-column: 1 / -1; color: #6272a4; }
+.why b { color: #f8f8f2; }
+</style>
+</head>
+<body>
+<div class="topbar" id="topbar">
+  <div class="row">
+    <h1>Steam Specs</h1>
+    <span class="stats muted"><strong id="shown">{{ total }}</strong> of {{ total }} games ·
+      requirements fetched for <strong>{{ filled }}</strong></span>
+    <a href="/" class="btn btn-dim">← Guide picker</a>
+    <span style="flex:1"></span>
+    <button class="btn" onclick="exportVisible('csv')">Export visible CSV</button>
+    <button class="btn" onclick="exportVisible('md')">Export visible MD</button>
+    <a class="btn btn-dim" href="/specs/export.csv">All CSV</a>
+    <a class="btn btn-dim" href="/specs/export.md">All MD</a>
+  </div>
+  <div class="row">
+    <input type="text" id="q" placeholder="Search name…" oninput="apply()">
+    <select id="cat" onchange="apply()">
+      <option value="">Any category</option>
+      {% for c in categories %}<option>{{ c }}</option>{% endfor %}
+    </select>
+    <select id="machine" onchange="apply()">
+      <option value="">Any machine</option>
+      {% for k, m in machines.items() %}<option value="{{ k }}">{{ m.label }}</option>{% endfor %}
+    </select>
+    <select id="minfit" onchange="apply()">
+      <option value="runs">runs or better</option>
+      <option value="great">meets recommended</option>
+      <option value="maybe">maybe or better</option>
+    </select>
+    <label><input type="checkbox" id="linux" onchange="apply()"> Native Linux</label>
+    <label><input type="checkbox" id="nosmall" onchange="apply()"> Hide small-text games</label>
+    <label><input type="checkbox" id="played" onchange="apply()"> Played only</label>
+  </div>
+  <div class="row machines">
+    {% for k, m in machines.items() %}<span><b>{{ m.label }}</b>: {{ m.desc }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
+  </div>
+</div>
+
+<table>
+  <thead><tr>
+    <th data-k="name" data-t="s">Game</th>
+    <th data-k="play" data-t="n">Played h</th>
+    {% for k, m in machines.items() %}<th data-k="fit_{{ k }}" data-t="n">{{ m.label }}</th>{% endfor %}
+    <th data-k="pdb" data-t="n">ProtonDB</th>
+    <th data-k="linux" data-t="n">Linux</th>
+    <th data-k="cats" data-t="s">Genres · tags</th>
+    <th data-k="ram" data-t="n">RAM min/rec</th>
+    <th data-k="disk" data-t="n">Disk GB</th>
+    <th data-k="dx" data-t="n">DX</th>
+    <th data-k="gpu" data-t="n">GPU tier</th>
+    <th data-k="year" data-t="n">Year</th>
+  </tr></thead>
+  <tbody id="tb">
+  {% set pdb_rank = {'platinum': 1, 'gold': 2, 'silver': 3, 'bronze': 4, 'pending': 5, 'borked': 6} %}
+  {% for r in rows %}
+    {% set cats = r.genres + r.tags[:8] %}
+    <tr class="game" data-id="{{ r.appid }}"
+        data-name="{{ r.name|lower }}" data-play="{{ r.playtime or 0 }}"
+        {% for k in machines %}data-fit_{{ k }}="{{ fit_levels.index(r['fit_' ~ k]) }}" {% endfor %}
+        data-pdb="{{ pdb_rank.get(r.proton_tier or '', 9) }}" data-linux="{{ 0 if r.linux else 1 }}"
+        data-cats="{{ cats|join('|') }}" data-small="{{ r.deck_small_text or 0 }}"
+        data-ram="{{ r.min_ram_gb if r.min_ram_gb is not none else 999 }}"
+        data-disk="{{ r.disk_gb if r.disk_gb is not none else 9999 }}"
+        data-dx="{{ r.min_dx or 99 }}" data-gpu="{{ r.min_gpu_tier if r.min_gpu_tier is not none else 99 }}"
+        data-year="{{ (r.release_date or '')[-4:] if (r.release_date or '')[-4:]|int else 0 }}">
+      <td class="name">{{ r.name }}</td>
+      <td class="num">{{ '%.1f'|format((r.playtime or 0) / 60) }}</td>
+      {% for k in machines %}{% set f = r['fit_' ~ k] %}
+      <td><span class="fit fit-{{ 'q' if f == '?' else f }}" title="{{ r['why_' ~ k] }}">{{ f }}</span>{% if k == 'x250' and r.deck_small_text %} <span class="warn" title="Valve: interface text not legible at 1280×800">Aa</span>{% endif %}</td>
+      {% endfor %}
+      <td class="pdb-{{ r.proton_tier }}" title="{{ r.proton_total or 0 }} reports, {{ r.proton_conf or 'no' }} confidence">{{ r.proton_tier or '—' }}</td>
+      <td>{{ '✓' if r.linux else '' }}</td>
+      <td class="tags">{{ (r.genres + r.tags[:4])|unique|list|join(', ') }}</td>
+      <td class="num">{{ '%g'|format(r.min_ram_gb) if r.min_ram_gb is not none else '—' }} / {{ '%g'|format(r.rec_ram_gb) if r.rec_ram_gb is not none else '—' }}</td>
+      <td class="num">{{ '%g'|format(r.disk_gb) if r.disk_gb is not none else '—' }}</td>
+      <td class="num">{{ r.min_dx or '—' }}</td>
+      <td class="num">{{ r.min_gpu_tier if r.min_gpu_tier is not none else '—' }} / {{ r.rec_gpu_tier if r.rec_gpu_tier is not none else '—' }}</td>
+      <td class="num">{{ (r.release_date or '')[-4:] }}</td>
+    </tr>
+    <tr class="detail" data-for="{{ r.appid }}" hidden><td colspan="14">
+      <div class="detail-grid">
+        <div><h3>Minimum</h3><pre>{{ r.min_text or 'not fetched yet' }}</pre></div>
+        <div><h3>Recommended</h3><pre>{{ r.rec_text or '—' }}</pre></div>
+        <div class="why">
+          {% for k, m in machines.items() %}<b>{{ m.label }}:</b> {{ r['why_' ~ k] }}<br>{% endfor %}
+          <b>Deck rating:</b> {{ r.deck_label or 'not rated' }}{% if r.deck_small_text %} (small text){% endif %} ·
+          <b>Categories:</b> {{ (r.categories or [])|join(', ') or '—' }} ·
+          <a href="https://store.steampowered.com/app/{{ r.appid }}" target="_blank" rel="noopener">Store page</a> ·
+          <a href="https://www.protondb.com/app/{{ r.appid }}" target="_blank" rel="noopener">ProtonDB</a>
+        </div>
+      </div>
+    </td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<script>
+const FIT = {{ fit_levels|tojson }};
+const tb = document.getElementById('tb');
+const pairs = [...tb.querySelectorAll('tr.game')].map(g => [g, tb.querySelector(`tr.detail[data-for="${g.dataset.id}"]`)]);
+let sortKey = 'fit_x250', sortType = 'n', sortDir = 1;
+
+function fixHeaderOffset() {
+  document.documentElement.style.setProperty('--top', document.getElementById('topbar').offsetHeight + 'px');
+}
+window.addEventListener('resize', fixHeaderOffset); fixHeaderOffset();
+
+tb.addEventListener('click', e => {
+  const g = e.target.closest('tr.game'); if (!g || e.target.closest('a')) return;
+  const d = g.nextElementSibling; d.hidden = !d.hidden;
+});
+
+document.querySelectorAll('thead th').forEach(th => th.addEventListener('click', () => {
+  const k = th.dataset.k;
+  if (sortKey === k) sortDir = -sortDir;
+  else { sortKey = k; sortType = th.dataset.t; sortDir = (k === 'play' || k === 'year') ? -1 : 1; }
+  sortRows();
+}));
+
+function sortRows() {
+  document.querySelectorAll('thead th').forEach(th => th.classList.toggle('on', th.dataset.k === sortKey));
+  pairs.sort((a, b) => {
+    const x = a[0].dataset[sortKey], y = b[0].dataset[sortKey];
+    const c = sortType === 'n' ? (parseFloat(x) - parseFloat(y)) : x.localeCompare(y);
+    return c * sortDir || a[0].dataset.name.localeCompare(b[0].dataset.name);
+  });
+  pairs.forEach(([g, d]) => { tb.appendChild(g); tb.appendChild(d); });
+}
+
+function apply() {
+  const q = document.getElementById('q').value.toLowerCase();
+  const cat = document.getElementById('cat').value;
+  const m = document.getElementById('machine').value;
+  const minfit = FIT.indexOf(document.getElementById('minfit').value);
+  const linux = document.getElementById('linux').checked;
+  const nosmall = document.getElementById('nosmall').checked;
+  const played = document.getElementById('played').checked;
+  let n = 0;
+  pairs.forEach(([g, d]) => {
+    const s = g.dataset;
+    const ok = (!q || s.name.includes(q))
+      && (!cat || s.cats.split('|').includes(cat))
+      && (!m || +s['fit_' + m] <= minfit)
+      && (!linux || s.linux === '0')
+      && (!nosmall || s.small !== '1')
+      && (!played || +s.play > 0);
+    g.hidden = !ok; if (!ok) d.hidden = true; if (ok) n++;
+  });
+  document.getElementById('shown').textContent = n;
+}
+
+function exportVisible(fmt) {
+  const heads = [...document.querySelectorAll('thead th')].map(th => th.textContent.trim());
+  const rows = pairs.filter(([g]) => !g.hidden).map(([g]) => [...g.cells].map(td => td.textContent.trim()));
+  let text;
+  if (fmt === 'csv') {
+    const q = v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    text = [heads, ...rows].map(r => r.map(q).join(',')).join('\n') + '\n';
+  } else {
+    const c = v => v.replace(/\|/g, '/');
+    text = '| ' + heads.join(' | ') + ' |\n|' + '---|'.repeat(heads.length) + '\n'
+         + rows.map(r => '| ' + r.map(c).join(' | ') + ' |').join('\n') + '\n';
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: fmt === 'csv' ? 'text/csv' : 'text/markdown'}));
+  a.download = 'steam-specs-visible.' + fmt; a.click(); URL.revokeObjectURL(a.href);
+}
+
+sortRows(); apply();
+</script>
+</body>
+</html>

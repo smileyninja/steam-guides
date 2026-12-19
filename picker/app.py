@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, Response
+import csv
+import io
+import os
 import sqlite3
 import json
 import re
@@ -7,7 +10,9 @@ import subprocess
 import threading
 from pathlib import Path
 
-DB_FILE      = Path.home() / "steam-guides" / "steam_picker.db"
+import specs
+
+DB_FILE      = Path(os.environ.get("PICKER_DB", Path.home() / "steam-guides" / "steam_picker.db"))
 VENV_PY      = Path.home() / "steam-guides/steam-guide-scraper/venv/bin/python"
 SCRAPER_PY   = Path.home() / "steam-guides/steam-guide-scraper/steam_guide_scraper.py"
 CONVERT_PY   = Path.home() / "steam-guides/obsidian_convert.py"
@@ -247,5 +252,49 @@ def save_api_key():
     return jsonify({"ok": True})
 
 
+# ── System requirements / machine fit ─────────────────────────────────────────
+
+@app.route("/specs")
+def specs_page():
+    rows = specs.all_rows(DB_FILE)
+    filled = sum(1 for r in rows if r.get("steam_status"))
+    cats = {}
+    for r in rows:
+        for v in r["genres"] + r["tags"][:8]:
+            cats[v] = cats.get(v, 0) + 1
+    categories = sorted((c for c, n in cats.items() if n >= 3), key=str.lower)
+    return render_template("specs.html", rows=rows, machines=specs.MACHINES,
+                           fit_levels=specs.FIT_LEVELS, categories=categories,
+                           filled=filled, total=len(rows))
+
+
+@app.route("/specs/export.<fmt>")
+def specs_export(fmt):
+    rows = specs.all_rows(DB_FILE)
+    cols = specs.EXPORT_COLS
+    if fmt == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow([h for _, h in cols])
+        for r in rows:
+            w.writerow([specs.export_value(r, k) for k, _ in cols])
+        return Response(buf.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": "attachment; filename=steam-specs.csv"})
+    if fmt == "md":
+        short = [c for c in cols if c[0] not in ("min_text", "rec_text", "why_x250",
+                                                 "why_deck", "why_dmx300", "categories_s")]
+        def cell(v):
+            return str(v).replace("|", "/").replace("\n", " ")
+        out = ["| " + " | ".join(h for _, h in short) + " |",
+               "|" + "---|" * len(short)]
+        for r in rows:
+            out.append("| " + " | ".join(cell(specs.export_value(r, k)) for k, _ in short) + " |")
+        return Response("\n".join(out) + "\n", mimetype="text/markdown",
+                        headers={"Content-Disposition": "attachment; filename=steam-specs.md"})
+    return "unknown format (use csv or md)", 404
+
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5001, debug=False)
+    # No auth here: it can trigger downloads and write the DB. Bind to a private
+    # address (e.g. the host's Tailscale IP) via PICKER_HOST in the systemd unit.
+    app.run(host=os.environ.get("PICKER_HOST", "127.0.0.1"), port=5001, debug=False)

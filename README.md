@@ -8,6 +8,8 @@ Scrapes Steam community guides for games in your library, converts them to markd
 |------|---------|
 | `picker/app.py` | Flask web app — browse/select games, trigger downloads |
 | `picker/steam_dump.py` | Fetches Steam library, enriches with SteamSpy tags, manages SQLite DB |
+| `picker/fetch_specs.py` | Fills system requirements, Steam Deck rating, ProtonDB tier and categories per game |
+| `picker/specs.py` | Requirements parsing, machine profiles and the "will it run" rules |
 | `scrape_overnight.sh` | Overnight batch scraper (runs selected games not yet downloaded) |
 | `obsidian_convert.py` | Converts raw `.md` guides → Obsidian format with frontmatter and dataview index; also copies to SilverBullet space |
 | `silverbullet.service` | systemd user service template for SilverBullet |
@@ -27,7 +29,7 @@ cd picker
 python3 steam_dump.py --api-key YOUR_STEAM_API_KEY
 
 # Start the web picker
-python3 app.py   # http://localhost:5001
+python3 app.py   # http://localhost:5001 (set PICKER_HOST to bind elsewhere)
 ```
 
 ## Web Picker
@@ -35,6 +37,31 @@ python3 app.py   # http://localhost:5001
 Browse your Steam library at `http://localhost:5001`. Filter by tag, genre, or search by name. Select games and use the overnight scrape to batch-download guides, or hit **↓ Get** on any row to download immediately.
 
 The Steam API key can also be saved in the UI via the ⚙ settings panel.
+
+## Specs: what runs where
+
+`/specs` lists every game with minimum/recommended requirements, genres and tags,
+ProtonDB tier, native-Linux flag, Valve's Steam Deck rating, and a fit rating per
+machine (`great` = meets recommended, `runs` = meets minimum, `maybe`, `no`, `?`).
+Columns sort on click; filter by name, category, machine, native Linux, or hide
+games Valve flags as having text too small at 1280×800. Click a row for the full
+requirement text and the reasons behind each rating. Export the visible rows, or
+everything, as CSV or Markdown (`/specs/export.csv`, `/specs/export.md`).
+
+Machines are defined in `MACHINES` in `picker/specs.py`; edit them for your own hardware.
+The fit rating is a rule of thumb from free-text requirements; GPU names are mapped to
+rough performance tiers (0–6, documented in `specs.py`).
+
+```bash
+cd picker
+# 1. Instant: genres/categories/tags/platforms from the FronkonGames dataset (CC-BY-4.0)
+#    https://huggingface.co/datasets/FronkonGames/steam-games-dataset  (games.csv, ~530 MB)
+python3 fetch_specs.py --seed /path/to/games.csv
+# 2. Background (~30 min for 1,200 games): Steam requirements, Deck rating, ProtonDB
+python3 fetch_specs.py --all
+# Later: only new games are fetched; --refresh re-fetches all; --reparse re-applies
+# parsing rules to stored text without network calls.
+```
 
 ## Overnight Pipeline
 
