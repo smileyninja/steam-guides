@@ -45,6 +45,23 @@ CREATE TABLE IF NOT EXISTS game_specs (
     proton_total   INTEGER,
     proton_fetched TEXT
 );
+
+-- Values entered by hand on the /specs page. NULL = use the fetched value.
+-- Never written by fetch_specs.py, so a refresh keeps them.
+CREATE TABLE IF NOT EXISTS game_overrides (
+    appid        INTEGER PRIMARY KEY,
+    min_ram_gb   REAL,
+    rec_ram_gb   REAL,
+    disk_gb      REAL,
+    min_dx       INTEGER,
+    min_gpu_tier INTEGER,
+    rec_gpu_tier INTEGER,
+    fit_x250     TEXT,
+    fit_deck     TEXT,
+    fit_dmx300   TEXT,
+    notes        TEXT,
+    updated      TEXT
+);
 """
 
 
@@ -297,6 +314,16 @@ MACHINES = {
     },
 }
 
+TIER_LABELS = {
+    0: "any card, DirectX 8 or older, GeForce 6/7",
+    1: "Intel HD 4000-6000, GeForce 8800/9600, Radeon HD 2000-5000 (X250)",
+    2: "GTX 460-650, GT 1030, Radeon HD 6000-7700, Intel UHD/Iris",
+    3: "GTX 660-1050 Ti, Radeon R9, RX 460-560 (Steam Deck)",
+    4: "GTX 970-1660, RX 470-590 (DMX300)",
+    5: "GTX 1070-1080 Ti, RTX 20xx, RX 5000",
+    6: "RTX 30xx and newer, RX 6000 and newer",
+}
+
 # Ordered best → worst; the order is also the sort order on the page.
 FIT_LEVELS = ["great", "runs", "maybe", "no", "?"]
 DECK_NAMES = {0: "", 1: "Unsupported", 2: "Playable", 3: "Verified"}
@@ -306,6 +333,9 @@ def fit(row, key):
     """(level, reasons) for one game on one machine."""
     m = MACHINES[key]
     why = []
+    ov = row["ov_" + key] if "ov_" + key in row.keys() else None
+    if ov:
+        return ov, ["set by you"]
 
     if (row["proton_tier"] or "") == "borked" and not row["linux"]:
         return "no", ["ProtonDB: borked and no native Linux build"]
@@ -324,6 +354,8 @@ def fit(row, key):
     ram, rec_ram = row["min_ram_gb"], row["rec_ram_gb"]
     gt, rgt = row["min_gpu_tier"], row["rec_gpu_tier"]
     if ram is None and gt is None:
+        if row["steam_status"] == "delisted":
+            return "?", why + ["delisted from the Steam store, no requirements; use Edit specs"]
         return "?", why + ["no parsable requirements"]
 
     level = "runs"
@@ -370,6 +402,8 @@ def row_dict(row):
     d["genres"] = d.get("genres") or d.get("g_genres") or []
     d["tags"] = d.get("tags") or d.get("g_tags") or []
     d["deck_label"] = DECK_NAMES.get(d.get("deck_status") or 0, "")
+    d["delisted"] = d.get("steam_status") == "delisted"
+    d["edited"] = bool(d.get("edited"))
     for key in MACHINES:
         lvl, why = fit(row, key)
         d[f"fit_{key}"] = lvl
@@ -377,15 +411,76 @@ def row_dict(row):
     return d
 
 
-JOIN_SQL = """
-SELECT g.appid, g.name, g.playtime, g.tags AS g_tags, g.genres AS g_genres,
-       g.positive, g.negative,
-       s.release_date, s.win, s.mac, s.linux, s.categories, s.genres, s.tags,
-       s.metacritic, s.min_text, s.rec_text, s.req_source, s.min_ram_gb, s.rec_ram_gb,
-       s.disk_gb, s.min_dx, s.min_gpu_tier, s.rec_gpu_tier, s.min_quad, s.steam_status,
-       s.deck_status, s.deck_small_text, s.proton_tier, s.proton_conf, s.proton_total
-FROM games g LEFT JOIN game_specs s ON s.appid = g.appid
-"""
+NUM_FIELDS = ["min_ram_gb", "rec_ram_gb", "disk_gb", "min_dx", "min_gpu_tier", "rec_gpu_tier"]
+
+# Effective value = your override if set, else fetched. f_* = fetched, o_* = yours.
+JOIN_SQL = (
+    "SELECT g.appid, g.name, g.playtime, g.tags AS g_tags, g.genres AS g_genres, "
+    "g.positive, g.negative, s.release_date, s.win, s.mac, s.linux, s.categories, "
+    "s.genres, s.tags, s.metacritic, s.min_text, s.rec_text, s.req_source, "
+    + ", ".join(f"COALESCE(o.{f}, s.{f}) AS {f}, s.{f} AS f_{f}, o.{f} AS o_{f}" for f in NUM_FIELDS)
+    + ", s.min_quad, s.steam_status, s.deck_status, s.deck_small_text, "
+    "s.proton_tier, s.proton_conf, s.proton_total, "
+    "o.fit_x250 AS ov_x250, o.fit_deck AS ov_deck, o.fit_dmx300 AS ov_dmx300, "
+    "o.notes AS notes, (o.appid IS NOT NULL) AS edited "
+    "FROM games g LEFT JOIN game_specs s ON s.appid = g.appid "
+    "LEFT JOIN game_overrides o ON o.appid = g.appid "
+)
+
+
+def one_row(db_file, appid):
+    conn = connect(db_file)
+    r = conn.execute(JOIN_SQL + " WHERE g.appid = ?", (appid,)).fetchone()
+    conn.close()
+    return row_dict(r) if r else None
+
+
+def save_override(db_file, appid, form):
+    """Validate and store hand-entered values; all blank removes the override.
+    Returns (ok, error message)."""
+    vals = {}
+    limits = {"min_ram_gb": (0, 512, float), "rec_ram_gb": (0, 512, float),
+              "disk_gb": (0, 2048, float), "min_dx": (1, 12, int),
+              "min_gpu_tier": (0, 6, int), "rec_gpu_tier": (0, 6, int)}
+    for f, (lo, hi, typ) in limits.items():
+        raw = str(form.get(f, "") or "").strip()
+        if raw == "":
+            vals[f] = None
+            continue
+        try:
+            v = typ(float(raw)) if typ is int else float(raw)
+        except ValueError:
+            return False, f"{f}: not a number"
+        if not lo <= v <= hi:
+            return False, f"{f}: must be {lo}-{hi}"
+        vals[f] = v
+    for key in MACHINES:
+        v = str(form.get(f"fit_{key}", "") or "").strip()
+        if v and v not in FIT_LEVELS[:-1]:
+            return False, f"fit_{key}: unknown rating"
+        vals[f"fit_{key}"] = v or None
+    notes = str(form.get("notes", "") or "").strip()[:2000]
+    vals["notes"] = notes or None
+
+    conn = connect(db_file)
+    if all(v is None for v in vals.values()):
+        conn.execute("DELETE FROM game_overrides WHERE appid = ?", (appid,))
+    else:
+        cols = list(vals)
+        conn.execute(
+            f"INSERT OR REPLACE INTO game_overrides (appid, {', '.join(cols)}, updated) "
+            f"VALUES (?, {', '.join('?' * len(cols))}, datetime('now'))",
+            (appid, *vals.values()))
+    conn.commit()
+    conn.close()
+    return True, ""
+
+
+def clear_override(db_file, appid):
+    conn = connect(db_file)
+    conn.execute("DELETE FROM game_overrides WHERE appid = ?", (appid,))
+    conn.commit()
+    conn.close()
 
 
 def all_rows(db_file):
@@ -403,7 +498,8 @@ EXPORT_COLS = [
     ("genres_s", "Genres"), ("tags_s", "Tags"), ("categories_s", "Categories"),
     ("min_ram_gb", "Min RAM GB"), ("rec_ram_gb", "Rec RAM GB"), ("disk_gb", "Disk GB"),
     ("min_dx", "Min DirectX"), ("min_gpu_tier", "Min GPU tier"), ("rec_gpu_tier", "Rec GPU tier"),
-    ("release_date", "Released"), ("min_text", "Minimum"), ("rec_text", "Recommended"),
+    ("release_date", "Released"), ("edited", "Edited by you"), ("delisted", "Delisted"),
+    ("notes", "My notes"), ("min_text", "Minimum"), ("rec_text", "Recommended"),
     ("why_x250", "X250 why"), ("why_deck", "Deck why"), ("why_dmx300", "DMX300 why"),
 ]
 
@@ -414,6 +510,6 @@ def export_value(d, key):
     if key.endswith("_s"):
         return ", ".join(d.get(key[:-2]) or [])
     v = d.get(key)
-    if key in ("linux", "deck_small_text"):
+    if key in ("linux", "deck_small_text", "edited", "delisted"):
         return "yes" if v else ""
     return "" if v is None else v

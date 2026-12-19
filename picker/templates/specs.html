@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+{% from "_rows.html" import game_rows %}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -57,6 +57,21 @@ tr.detail td { background: #21222c; }
 .detail-grid h3 { font-size: 15px; color: #bd93f9; margin-bottom: 4px; }
 .why { grid-column: 1 / -1; color: #6272a4; }
 .why b { color: #f8f8f2; }
+.mark { color: #bd93f9; margin-left: 3px; }
+.delisted { background: #383a4a; color: #ffb86c; padding: 0 6px; border-radius: 8px; font-weight: 500; }
+.notes { color: #f1fa8c; white-space: pre-wrap; }
+.btn-sm { padding: 3px 9px; margin-left: 8px; }
+.btn-red { background: #3d1f30; color: #ff79c6; }
+form.edit { grid-column: 1 / -1; border-top: 1px solid #44475a; padding-top: 10px; }
+form.edit h3 { margin-bottom: 8px; }
+.edit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; }
+.edit-grid label { display: flex; flex-direction: column; gap: 4px; color: #6272a4; white-space: normal; }
+.edit-grid input, .edit-grid select, .edit-grid textarea { width: 100%; background: #282a36;
+  border: 1px solid #6272a4; color: #f8f8f2; padding: 5px 8px; border-radius: 3px; font: inherit; }
+.edit-grid input::placeholder { color: #6272a4; }
+.edit-grid .wide { grid-column: 1 / -1; }
+.edit-actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.edit-msg { color: #ff5555; }
 </style>
 </head>
 <body>
@@ -107,50 +122,11 @@ tr.detail td { background: #21222c; }
     <th data-k="ram" data-t="n">RAM min/rec</th>
     <th data-k="disk" data-t="n">Disk GB</th>
     <th data-k="dx" data-t="n">DX</th>
-    <th data-k="gpu" data-t="n">GPU tier</th>
+    <th data-k="gpu" data-t="n" title="{% for t, d in tier_labels.items() %}{{ t }}: {{ d }}&#10;{% endfor %}">GPU tier ⓘ</th>
     <th data-k="year" data-t="n">Year</th>
   </tr></thead>
   <tbody id="tb">
-  {% set pdb_rank = {'platinum': 1, 'gold': 2, 'silver': 3, 'bronze': 4, 'pending': 5, 'borked': 6} %}
-  {% for r in rows %}
-    {% set cats = r.genres + r.tags[:8] %}
-    <tr class="game" data-id="{{ r.appid }}"
-        data-name="{{ r.name|lower }}" data-play="{{ r.playtime or 0 }}"
-        {% for k in machines %}data-fit_{{ k }}="{{ fit_levels.index(r['fit_' ~ k]) }}" {% endfor %}
-        data-pdb="{{ pdb_rank.get(r.proton_tier or '', 9) }}" data-linux="{{ 0 if r.linux else 1 }}"
-        data-cats="{{ cats|join('|') }}" data-small="{{ r.deck_small_text or 0 }}"
-        data-ram="{{ r.min_ram_gb if r.min_ram_gb is not none else 999 }}"
-        data-disk="{{ r.disk_gb if r.disk_gb is not none else 9999 }}"
-        data-dx="{{ r.min_dx or 99 }}" data-gpu="{{ r.min_gpu_tier if r.min_gpu_tier is not none else 99 }}"
-        data-year="{{ (r.release_date or '')[-4:] if (r.release_date or '')[-4:]|int else 0 }}">
-      <td class="name">{{ r.name }}</td>
-      <td class="num">{{ '%.1f'|format((r.playtime or 0) / 60) }}</td>
-      {% for k in machines %}{% set f = r['fit_' ~ k] %}
-      <td><span class="fit fit-{{ 'q' if f == '?' else f }}" title="{{ r['why_' ~ k] }}">{{ f }}</span>{% if k == 'x250' and r.deck_small_text %} <span class="warn" title="Valve: interface text not legible at 1280×800">Aa</span>{% endif %}</td>
-      {% endfor %}
-      <td class="pdb-{{ r.proton_tier }}" title="{{ r.proton_total or 0 }} reports, {{ r.proton_conf or 'no' }} confidence">{{ r.proton_tier or '—' }}</td>
-      <td>{{ '✓' if r.linux else '' }}</td>
-      <td class="tags">{{ (r.genres + r.tags[:4])|unique|list|join(', ') }}</td>
-      <td class="num">{{ '%g'|format(r.min_ram_gb) if r.min_ram_gb is not none else '—' }} / {{ '%g'|format(r.rec_ram_gb) if r.rec_ram_gb is not none else '—' }}</td>
-      <td class="num">{{ '%g'|format(r.disk_gb) if r.disk_gb is not none else '—' }}</td>
-      <td class="num">{{ r.min_dx or '—' }}</td>
-      <td class="num">{{ r.min_gpu_tier if r.min_gpu_tier is not none else '—' }} / {{ r.rec_gpu_tier if r.rec_gpu_tier is not none else '—' }}</td>
-      <td class="num">{{ (r.release_date or '')[-4:] }}</td>
-    </tr>
-    <tr class="detail" data-for="{{ r.appid }}" hidden><td colspan="14">
-      <div class="detail-grid">
-        <div><h3>Minimum</h3><pre>{{ r.min_text or 'not fetched yet' }}</pre></div>
-        <div><h3>Recommended</h3><pre>{{ r.rec_text or '—' }}</pre></div>
-        <div class="why">
-          {% for k, m in machines.items() %}<b>{{ m.label }}:</b> {{ r['why_' ~ k] }}<br>{% endfor %}
-          <b>Deck rating:</b> {{ r.deck_label or 'not rated' }}{% if r.deck_small_text %} (small text){% endif %} ·
-          <b>Categories:</b> {{ (r.categories or [])|join(', ') or '—' }} ·
-          <a href="https://store.steampowered.com/app/{{ r.appid }}" target="_blank" rel="noopener">Store page</a> ·
-          <a href="https://www.protondb.com/app/{{ r.appid }}" target="_blank" rel="noopener">ProtonDB</a>
-        </div>
-      </div>
-    </td></tr>
-  {% endfor %}
+  {% for r in rows %}{{ game_rows(r, machines, fit_levels, tier_labels) }}{% endfor %}
   </tbody>
 </table>
 
@@ -166,9 +142,44 @@ function fixHeaderOffset() {
 window.addEventListener('resize', fixHeaderOffset); fixHeaderOffset();
 
 tb.addEventListener('click', e => {
-  const g = e.target.closest('tr.game'); if (!g || e.target.closest('a')) return;
-  const d = g.nextElementSibling; d.hidden = !d.hidden;
+  if (e.target.closest('a')) return;
+  const g = e.target.closest('tr.game');
+  if (g) { const d = g.nextElementSibling; d.hidden = !d.hidden; return; }
+  const detail = e.target.closest('tr.detail'); if (!detail) return;
+  const form = detail.querySelector('form.edit');
+  if (e.target.closest('.edit-open')) { form.hidden = false; form.querySelector('input').focus(); }
+  else if (e.target.closest('.edit-cancel')) { form.reset(); form.hidden = true; }
+  else if (e.target.closest('.edit-clear')) {
+    if (!confirm('Clear your edits for this game and go back to the fetched specs?')) return;
+    fetch(`/specs/override/${form.dataset.id}/clear`, {method: 'POST'})
+      .then(r => r.ok ? redrawRow(form.dataset.id) : Promise.reject(r.statusText))
+      .catch(err => { form.querySelector('.edit-msg').textContent = 'Error: ' + err; });
+  }
 });
+
+tb.addEventListener('submit', e => {
+  e.preventDefault();
+  const form = e.target, msg = form.querySelector('.edit-msg');
+  msg.textContent = 'Saving…'; msg.style.color = '#6272a4';
+  fetch(`/specs/override/${form.dataset.id}`, {method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(Object.fromEntries(new FormData(form)))})
+    .then(r => r.json().then(j => r.ok ? redrawRow(form.dataset.id) : Promise.reject(j.error)))
+    .catch(err => { msg.style.color = '#ff5555'; msg.textContent = 'Not saved: ' + err; });
+});
+
+// Replace one game's two rows with a fresh render, keeping it open and in place.
+function redrawRow(id) {
+  return fetch(`/specs/row/${id}`).then(r => r.text()).then(html => {
+    const t = document.createElement('template'); t.innerHTML = html.trim();
+    const [ng, nd] = t.content.querySelectorAll('tr');
+    const i = pairs.findIndex(([g]) => g.dataset.id === String(id));
+    const [og, od] = pairs[i];
+    og.replaceWith(ng); od.replaceWith(nd); nd.hidden = false;
+    pairs[i] = [ng, nd];
+    apply();
+  });
+}
 
 document.querySelectorAll('thead th').forEach(th => th.addEventListener('click', () => {
   const k = th.dataset.k;

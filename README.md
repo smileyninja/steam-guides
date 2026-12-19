@@ -48,6 +48,11 @@ games Valve flags as having text too small at 1280×800. Click a row for the ful
 requirement text and the reasons behind each rating. Export the visible rows, or
 everything, as CSV or Markdown (`/specs/export.csv`, `/specs/export.md`).
 
+**Your own specs:** open a game's row and click **✎ Edit specs** to enter RAM, disk,
+DirectX, GPU tiers, a per-machine rating, or notes. Blank fields keep the fetched value.
+Edits live in their own `game_overrides` table, so refreshes never overwrite them; edited
+games show ✎, and **Clear my edits** reverts. Useful for games delisted from the store.
+
 Machines are defined in `MACHINES` in `picker/specs.py`; edit them for your own hardware.
 The fit rating is a rule of thumb from free-text requirements; GPU names are mapped to
 rough performance tiers (0–6, documented in `specs.py`).

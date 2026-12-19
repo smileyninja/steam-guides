@@ -265,7 +265,33 @@ def specs_page():
     categories = sorted((c for c, n in cats.items() if n >= 3), key=str.lower)
     return render_template("specs.html", rows=rows, machines=specs.MACHINES,
                            fit_levels=specs.FIT_LEVELS, categories=categories,
+                           tier_labels=specs.TIER_LABELS,
                            filled=filled, total=len(rows))
+
+
+@app.route("/specs/row/<int:appid>")
+def specs_row(appid):
+    r = specs.one_row(DB_FILE, appid)
+    if not r:
+        return "not found", 404
+    return render_template("specs_row.html", r=r, machines=specs.MACHINES,
+                           fit_levels=specs.FIT_LEVELS, tier_labels=specs.TIER_LABELS)
+
+
+@app.route("/specs/override/<int:appid>", methods=["POST"])
+def specs_override(appid):
+    if not query("SELECT 1 FROM games WHERE appid=?", (appid,)):
+        return jsonify({"error": "not found"}), 404
+    ok, err = specs.save_override(DB_FILE, appid, request.get_json(silent=True) or request.form)
+    if not ok:
+        return jsonify({"error": err}), 400
+    return jsonify({"ok": True})
+
+
+@app.route("/specs/override/<int:appid>/clear", methods=["POST"])
+def specs_override_clear(appid):
+    specs.clear_override(DB_FILE, appid)
+    return jsonify({"ok": True})
 
 
 @app.route("/specs/export.<fmt>")

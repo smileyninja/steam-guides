@@ -1,0 +1,80 @@
+{# One game = a summary row + a hidden detail row (requirements, reasons, edit form).
+   Used by specs.html for every game and by /specs/row/<appid> after an edit. #}
+{% macro game_rows(r, machines, fit_levels, tier_labels) -%}
+{% set pdb_rank = {'platinum': 1, 'gold': 2, 'silver': 3, 'bronze': 4, 'pending': 5, 'borked': 6} %}
+{% set cats = r.genres + r.tags[:8] %}
+{% set year = (r.release_date or '')[-4:] %}
+<tr class="game" data-id="{{ r.appid }}"
+    data-name="{{ r.name|lower }}" data-play="{{ r.playtime or 0 }}"
+    {% for k in machines %}data-fit_{{ k }}="{{ fit_levels.index(r['fit_' ~ k]) }}" {% endfor %}
+    data-pdb="{{ pdb_rank.get(r.proton_tier or '', 9) }}" data-linux="{{ 0 if r.linux else 1 }}"
+    data-cats="{{ cats|join('|') }}" data-small="{{ r.deck_small_text or 0 }}"
+    data-ram="{{ r.min_ram_gb if r.min_ram_gb is not none else 999 }}"
+    data-disk="{{ r.disk_gb if r.disk_gb is not none else 9999 }}"
+    data-dx="{{ r.min_dx or 99 }}" data-gpu="{{ r.min_gpu_tier if r.min_gpu_tier is not none else 99 }}"
+    data-year="{{ year if year.isdigit() else 0 }}">
+  <td class="name">{{ r.name }}{% if r.edited %} <span class="mark" title="You edited this game's specs">✎</span>{% endif %}{% if r.delisted %} <span class="delisted" title="No longer sold on the Steam store">delisted</span>{% endif %}</td>
+  <td class="num">{{ '%.1f'|format((r.playtime or 0) / 60) }}</td>
+  {% for k in machines %}{% set f = r['fit_' ~ k] %}
+  <td><span class="fit fit-{{ 'q' if f == '?' else f }}" title="{{ r['why_' ~ k] }}">{{ f }}</span>{% if r['ov_' ~ k] %}<span class="mark" title="Rating set by you">✎</span>{% endif %}{% if k == 'x250' and r.deck_small_text %} <span class="warn" title="Valve: interface text not legible at 1280×800">Aa</span>{% endif %}</td>
+  {% endfor %}
+  <td class="pdb-{{ r.proton_tier }}" title="{{ r.proton_total or 0 }} reports, {{ r.proton_conf or 'no' }} confidence">{{ r.proton_tier or '—' }}</td>
+  <td>{{ '✓' if r.linux else '' }}</td>
+  <td class="tags">{{ (r.genres + r.tags[:4])|unique|list|join(', ') }}</td>
+  <td class="num">{{ '%g'|format(r.min_ram_gb) if r.min_ram_gb is not none else '—' }} / {{ '%g'|format(r.rec_ram_gb) if r.rec_ram_gb is not none else '—' }}</td>
+  <td class="num">{{ '%g'|format(r.disk_gb) if r.disk_gb is not none else '—' }}</td>
+  <td class="num">{{ r.min_dx or '—' }}</td>
+  <td class="num">{{ r.min_gpu_tier if r.min_gpu_tier is not none else '—' }} / {{ r.rec_gpu_tier if r.rec_gpu_tier is not none else '—' }}</td>
+  <td class="num">{{ year }}</td>
+</tr>
+<tr class="detail" data-for="{{ r.appid }}" hidden><td colspan="14">
+  <div class="detail-grid">
+    <div><h3>Minimum</h3><pre>{{ r.min_text or ('Delisted from the Steam store: no requirements available.' if r.delisted else 'not fetched yet') }}</pre></div>
+    <div><h3>Recommended</h3><pre>{{ r.rec_text or '—' }}</pre></div>
+    <div class="why">
+      {% for k, m in machines.items() %}<b>{{ m.label }}:</b> {{ r['why_' ~ k] }}<br>{% endfor %}
+      {% if r.notes %}<b>My notes:</b> <span class="notes">{{ r.notes }}</span><br>{% endif %}
+      <b>Deck rating:</b> {{ r.deck_label or 'not rated' }}{% if r.deck_small_text %} (small text){% endif %} ·
+      <b>Categories:</b> {{ (r.categories or [])|join(', ') or '—' }} ·
+      <a href="https://store.steampowered.com/app/{{ r.appid }}" target="_blank" rel="noopener">Store page</a> ·
+      <a href="https://www.protondb.com/app/{{ r.appid }}" target="_blank" rel="noopener">ProtonDB</a>
+      <button class="btn btn-sm edit-open" type="button">✎ Edit specs</button>
+    </div>
+    <form class="edit" data-id="{{ r.appid }}" hidden>
+      <h3>Edit specs: blank = use the fetched value (shown greyed)</h3>
+      <div class="edit-grid">
+        {% for f, label in [('min_ram_gb', 'Min RAM GB'), ('rec_ram_gb', 'Rec RAM GB'), ('disk_gb', 'Disk GB'), ('min_dx', 'Min DirectX')] %}
+        <label>{{ label }}
+          <input type="text" inputmode="decimal" name="{{ f }}"
+                 value="{{ '%g'|format(r['o_' ~ f]) if r['o_' ~ f] is not none else '' }}"
+                 placeholder="{{ '%g'|format(r['f_' ~ f]) if r['f_' ~ f] is not none else '—' }}"></label>
+        {% endfor %}
+        {% for f, label in [('min_gpu_tier', 'Min GPU tier'), ('rec_gpu_tier', 'Rec GPU tier')] %}
+        <label>{{ label }}
+          <select name="{{ f }}">
+            <option value="">fetched: {{ r['f_' ~ f] if r['f_' ~ f] is not none else '—' }}</option>
+            {% for t, desc in tier_labels.items() %}
+            <option value="{{ t }}" {{ 'selected' if r['o_' ~ f] == t }}>{{ t }}: {{ desc }}</option>
+            {% endfor %}
+          </select></label>
+        {% endfor %}
+        {% for k, m in machines.items() %}
+        <label>{{ m.label }} rating
+          <select name="fit_{{ k }}">
+            <option value="">automatic</option>
+            {% for lvl in fit_levels[:-1] %}<option {{ 'selected' if r['ov_' ~ k] == lvl }}>{{ lvl }}</option>{% endfor %}
+          </select></label>
+        {% endfor %}
+        <label class="wide">Notes
+          <textarea name="notes" rows="2" maxlength="2000">{{ r.notes or '' }}</textarea></label>
+      </div>
+      <div class="edit-actions">
+        <button class="btn" type="submit">Save</button>
+        <button class="btn btn-dim edit-cancel" type="button">Cancel</button>
+        {% if r.edited %}<button class="btn btn-red edit-clear" type="button">Clear my edits</button>{% endif %}
+        <span class="edit-msg"></span>
+      </div>
+    </form>
+  </div>
+</td></tr>
+{%- endmacro %}
