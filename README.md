@@ -68,12 +68,30 @@ python3 fetch_specs.py --all
 # parsing rules to stored text without network calls.
 ```
 
+## Obsidian on other machines (git)
+
+The converted guides (`~/Sync/Steam Guides`) are a git checkout of the private repo
+`smileyninja/steam-guides-vault`. After each download the picker runs `push_vault.sh`,
+which commits and pushes any changes; it does nothing if the folder isn't a git checkout.
+The host pushes with its own write deploy key (`core.sshCommand` in that checkout).
+
+On each machine that reads the guides, run once:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/smileyninja/steam-guides/main/setup_vault_client.sh
+bash setup_vault_client.sh "$HOME/path/to/Obsidian Vault"
+```
+
+It clones into `<vault>/Steam Guides` and installs an hourly `steam-guides-pull` systemd user
+timer (fast-forward only, so local edits are never overwritten). It uses `gh` if logged in,
+else an SSH key GitHub knows; failing both, it makes a read-only deploy key and prints it.
+
 ## Overnight Pipeline
 
 Add to crontab (`crontab -e`) to run nightly at 2 AM:
 
 ```
-0 2 * * * /bin/bash ~/steam-guides/scrape_overnight.sh && python3 ~/steam-guides/obsidian_convert.py >> ~/steam-guides/overnight_scrape.log 2>&1
+0 2 * * * /bin/bash ~/steam-guides/scrape_overnight.sh && python3 ~/steam-guides/obsidian_convert.py && /bin/bash ~/steam-guides/push_vault.sh >> ~/steam-guides/overnight_scrape.log 2>&1
 ```
 
 For weekly Steam library refresh (Sundays at 1 AM):

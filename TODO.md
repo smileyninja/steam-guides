@@ -87,7 +87,7 @@ curl -fsSL https://raw.githubusercontent.com/smileyninja/steam-guides/main/insta
 - [ ] Auto Steam ID detection (unblocks new installs without code edits)
 - [ ] Write `install.sh` + `requirements.txt` (makes the project actually shareable)
 - [x] Evaluate Silverbullet as Obsidian replacement
-- [ ] Replace Syncthing with rsync cron (or Unison if bidirectional needed)
+- [x] Replace Syncthing: git repo `steam-guides-vault`, pushed by the picker, pulled hourly by clients (2026-12-21)
 - [ ] Full packaging (Makefile, systemd unit template, Docker Compose optional)
 
 ---

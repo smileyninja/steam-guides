@@ -17,6 +17,7 @@ VENV_PY      = Path.home() / "steam-guides/steam-guide-scraper/venv/bin/python"
 SCRAPER_PY   = Path.home() / "steam-guides/steam-guide-scraper/steam_guide_scraper.py"
 CONVERT_PY   = Path.home() / "steam-guides/obsidian_convert.py"
 STEAM_DUMP   = Path.home() / "steam-guides/picker/steam_dump.py"
+PUSH_VAULT   = Path.home() / "steam-guides/push_vault.sh"
 OUTPUT_DIR   = Path.home() / "steam-guides"
 API_KEY_FILE = Path.home() / "steam-guides/.steam_api_key"
 
@@ -99,6 +100,8 @@ def _do_download(appid, name, limit=10):
             execute("UPDATE games SET steam_total=? WHERE appid=? AND steam_total<?",
                     (steam_total, appid, steam_total))
         subprocess.run([str(VENV_PY), str(CONVERT_PY)], capture_output=True, timeout=120)
+        if PUSH_VAULT.exists():  # no-op unless ~/Sync/Steam Guides is a git checkout
+            subprocess.run(["/bin/bash", str(PUSH_VAULT)], capture_output=True, timeout=120)
         subprocess.run([str(VENV_PY), str(STEAM_DUMP), "--sync-fs"], capture_output=True, timeout=30)
         download_jobs[appid] = {"status": "done", "msg": ""}
     except Exception as e:
