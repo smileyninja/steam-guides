@@ -230,9 +230,13 @@ def init_db() -> sqlite3.Connection:
             score       TEXT,
             downloaded  INTEGER DEFAULT 0,
             guide_count INTEGER DEFAULT 0,
-            selected    INTEGER DEFAULT 0
+            selected    INTEGER DEFAULT 0,
+            steam_total INTEGER DEFAULT 0
         )
     """)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(games)")}
+    if "steam_total" not in cols:  # DBs created before the column existed
+        conn.execute("ALTER TABLE games ADD COLUMN steam_total INTEGER DEFAULT 0")
     conn.commit()
     return conn
 

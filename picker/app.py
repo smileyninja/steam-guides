@@ -320,7 +320,18 @@ def specs_export(fmt):
     return "unknown format (use csv or md)", 404
 
 
+def ensure_schema():
+    """Add columns that older DBs lack; the index page reads steam_total."""
+    conn = sqlite3.connect(DB_FILE)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(games)")}
+    if cols and "steam_total" not in cols:
+        conn.execute("ALTER TABLE games ADD COLUMN steam_total INTEGER DEFAULT 0")
+        conn.commit()
+    conn.close()
+
+
 if __name__ == "__main__":
+    ensure_schema()
     # No auth here: it can trigger downloads and write the DB. Bind to a private
     # address (e.g. the host's Tailscale IP) via PICKER_HOST in the systemd unit.
     app.run(host=os.environ.get("PICKER_HOST", "127.0.0.1"), port=5001, debug=False)
