@@ -82,7 +82,8 @@ curl -fsSLO https://raw.githubusercontent.com/smileyninja/steam-guides/main/setu
 bash setup_vault_client.sh "$HOME/path/to/Obsidian Vault"
 ```
 
-It clones into `<vault>/Steam Guides` and installs an hourly `steam-guides-pull` systemd user
+It clones into `<vault>/Steam Guides` (merging into an existing folder there: missing files filled
+in, differing ones backed up to `~/steam-guides-merge-backup-*` and replaced, local-only files kept) and installs an hourly `steam-guides-pull` systemd user
 timer (fast-forward only, so local edits are never overwritten). It uses `gh` if logged in,
 else an SSH key GitHub knows; failing both, it makes a read-only deploy key and prints it.
 
