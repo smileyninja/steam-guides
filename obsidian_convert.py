@@ -169,6 +169,8 @@ def write_global_index(dest: Path, games: list[str]) -> None:
         "## Games",
         "",
     ]
+    # Also list games already in the vault that this host didn't scrape (e.g. older imports)
+    games = set(games) | {d.name for d in dest.iterdir() if (d / "! index.md").is_file()}
     for name in sorted(games):
         lines.append(f"- [[{name}/! index|{name}]]")
     (dest / "! Steam Guides.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
